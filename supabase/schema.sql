@@ -1,5 +1,5 @@
 ﻿-- SESC Events Portal: baseline schema for a new Supabase project.
--- Run in the Supabase SQL Editor as a database owner.
+-- Run in the Supabase SQL Editor as a database owner...
 
 create extension if not exists pgcrypto;
 
