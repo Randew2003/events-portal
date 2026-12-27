@@ -157,10 +157,11 @@ The SQL included here does not create these tables, storage bucket, authenticati
 ## Project scripts
 
 ```bash
-npm run dev     # Start the development server
-npm run build   # Create a production build
-npm run start   # Serve the production build
-npm run lint    # Run ESLint
+npm run dev       # Start the development server
+npm run build     # Create a production build
+npm run start     # Serve the production build
+npm run lint      # Run ESLint
+npm run env:check # Check .env files for drift and secret leaks
 ```
 
 ## Source layout
@@ -188,6 +189,7 @@ supabase/sql/     Incremental SQL changes (not a full schema)
 - `npm run build` production build
 - `npm run start` run built app
 - `npm run lint` run ESLint
+- `npm run env:check` check .env files for drift and secret leaks
 
 ## Current Limitations / Next Work
 
