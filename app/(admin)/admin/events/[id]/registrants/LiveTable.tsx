@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import { Download, ScanLine, Search } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { timeOf } from "@/lib/event-display";
 import { AttendanceToggle } from "./AttendanceToggle";
+import { restoreRegistrationOnServer } from "./actions";
 
 type LiveRegistrantRow = {
   id: string;
@@ -72,6 +73,82 @@ export function LiveTable({
 }: Props) {
   const [rows, setRows] = useState<LiveRegistrantRow[]>(initialRows);
   const [query, setQuery] = useState("");
+  // Both responsive layouts use the same pending/error state for each row.
+  const restoring = useRef(new Set<string>());
+  const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
+  const [restoreErrors, setRestoreErrors] = useState<Record<string, string>>({});
+  const [restoreNotice, setRestoreNotice] = useState("");
+
+  async function handleRestore(row: LiveRegistrantRow) {
+    if (row.status !== "cancelled" || restoring.current.has(row.id)) return;
+
+    restoring.current.add(row.id);
+    setPendingIds(new Set(restoring.current));
+    setRestoreNotice("");
+    setRestoreErrors((previous) => ({ ...previous, [row.id]: "" }));
+
+    try {
+      const result = await restoreRegistrationOnServer(row.id);
+
+      if (result.ok) {
+        setRows((previous) =>
+          previous.map((item) =>
+            item.id === row.id ? { ...item, status: "registered" } : item,
+          ),
+        );
+        setRestoreNotice("Registration restored.");
+        return;
+      }
+
+      const messages = {
+        EVENT_FULL: "This event is full. No seats are available to restore this registration.",
+        NOT_RESTORABLE: "This registration is no longer cancelled or could not be found. Refresh and try again.",
+        NOT_AUTHENTICATED: "Please sign in again to restore a registration.",
+        NOT_AUTHORIZED: "Only admins can restore registrations.",
+        UNKNOWN_ERROR: "Unable to restore this registration. Please try again.",
+      } satisfies Record<typeof result.error, string>;
+
+      setRestoreErrors((previous) => ({
+        ...previous,
+        [row.id]: messages[result.error],
+      }));
+    } catch (error) {
+      console.error("Failed to restore registration", error);
+      setRestoreErrors((previous) => ({
+        ...previous,
+        [row.id]: "Unable to restore this registration. Please try again.",
+      }));
+    } finally {
+      restoring.current.delete(row.id);
+      setPendingIds(new Set(restoring.current));
+    }
+  }
+
+  function renderRegistrationAction(row: LiveRegistrantRow) {
+    if (row.status !== "cancelled") {
+      return <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />;
+    }
+
+    const pending = pendingIds.has(row.id);
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          aria-label={pending ? undefined : `Restore registration for ${row.full_name ?? row.email ?? "student"}`}
+          className="btn-line h-8 shrink-0 px-3 text-[13px]"
+          onClick={() => void handleRestore(row)}
+        >
+          {pending ? "Restoring…" : "Restore"}
+        </button>
+        {restoreErrors[row.id] && (
+          <p role="alert" className="max-w-[220px] text-xs text-full">
+            {restoreErrors[row.id]}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   useEffect(() => {
     setRows(initialRows);
@@ -252,6 +329,12 @@ export function LiveTable({
         </p>
       </div>
 
+      {restoreNotice && (
+        <p role="status" className="text-sm text-ok">
+          {restoreNotice}
+        </p>
+      )}
+
       {rows.length === 0 ? (
         <div className="border-t border-hair pt-10">
           <p className="t-l">No registrations yet</p>
@@ -304,7 +387,7 @@ export function LiveTable({
                         <span className="capitalize">{row.status}</span> · {displayTimestamp(row.created_at)}
                       </span>
                     </div>
-                    <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />
+                    {renderRegistrationAction(row)}
                   </li>
                 ))}
               </ul>
@@ -345,7 +428,7 @@ export function LiveTable({
                           <StatusTag status={row.status} />
                         </td>
                         <td>
-                          <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />
+                          {renderRegistrationAction(row)}
                         </td>
                       </tr>
                     ))}
