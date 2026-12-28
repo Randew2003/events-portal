@@ -19,6 +19,7 @@ training issues.
 All of these must pass; CI runs the same checks:
 
 ```bash
+npm run env:check
 npm run lint
 npx tsc --noEmit
 npm run build
