@@ -21,7 +21,10 @@ insert into public.events (id, slug, title, description, start_at, capacity, sta
 values
   ('97000000-0000-4000-8000-000000000011', 'restore-test-free', 'Free seat', 'Test', now() + interval '2 days', 1, 'published'),
   ('97000000-0000-4000-8000-000000000012', 'restore-test-full', 'Full event', 'Test', now() + interval '2 days', 1, 'published'),
-  ('97000000-0000-4000-8000-000000000013', 'restore-test-unlimited', 'Unlimited', 'Test', now() + interval '2 days', null, 'published');
+  ('97000000-0000-4000-8000-000000000013', 'restore-test-unlimited', 'Unlimited', 'Test', now() + interval '2 days', null, 'published'),
+  ('97000000-0000-4000-8000-000000000014', 'restore-test-ended', 'Ended', 'Test', now() - interval '2 days', null, 'published'),
+  ('97000000-0000-4000-8000-000000000015', 'restore-test-draft', 'Draft', 'Test', now() + interval '2 days', null, 'draft'),
+  ('97000000-0000-4000-8000-000000000016', 'restore-test-archived', 'Archived', 'Test', now() + interval '2 days', null, 'archived');
 
 insert into public.event_registrations (id, event_id, user_id, status)
 values
@@ -31,7 +34,10 @@ values
   ('97000000-0000-4000-8000-000000000024', '97000000-0000-4000-8000-000000000013', '97000000-0000-4000-8000-000000000002', 'cancelled'),
   ('97000000-0000-4000-8000-000000000025', '97000000-0000-4000-8000-000000000013', '97000000-0000-4000-8000-000000000004', 'pending'),
   ('97000000-0000-4000-8000-000000000026', '97000000-0000-4000-8000-000000000013', '97000000-0000-4000-8000-000000000003', 'cancelled'),
-  ('97000000-0000-4000-8000-000000000027', '97000000-0000-4000-8000-000000000011', '97000000-0000-4000-8000-000000000004', 'cancelled');
+  ('97000000-0000-4000-8000-000000000027', '97000000-0000-4000-8000-000000000011', '97000000-0000-4000-8000-000000000004', 'cancelled'),
+  ('97000000-0000-4000-8000-000000000028', '97000000-0000-4000-8000-000000000014', '97000000-0000-4000-8000-000000000002', 'cancelled'),
+  ('97000000-0000-4000-8000-000000000029', '97000000-0000-4000-8000-000000000015', '97000000-0000-4000-8000-000000000002', 'cancelled'),
+  ('97000000-0000-4000-8000-000000000030', '97000000-0000-4000-8000-000000000016', '97000000-0000-4000-8000-000000000002', 'cancelled');
 
 -- Test actual API database roles, not just a SQL editor owner session.
 set local role anon;
@@ -110,6 +116,28 @@ exception when raise_exception then
   if sqlerrm <> 'EVENT_FULL' then raise; end if;
 end $$;
 
+-- Restores follow the self-registration rule: published events that have not ended.
+do $$ begin
+  perform public.restore_event_registration('97000000-0000-4000-8000-000000000028');
+  raise exception 'Ended event restore unexpectedly succeeded';
+exception when raise_exception then
+  if sqlerrm <> 'REGISTRATION_CLOSED' then raise; end if;
+end $$;
+
+do $$ begin
+  perform public.restore_event_registration('97000000-0000-4000-8000-000000000029');
+  raise exception 'Draft event restore unexpectedly succeeded';
+exception when raise_exception then
+  if sqlerrm <> 'REGISTRATION_CLOSED' then raise; end if;
+end $$;
+
+do $$ begin
+  perform public.restore_event_registration('97000000-0000-4000-8000-000000000030');
+  raise exception 'Archived event restore unexpectedly succeeded';
+exception when raise_exception then
+  if sqlerrm <> 'REGISTRATION_CLOSED' then raise; end if;
+end $$;
+
 reset role;
 select set_config('request.jwt.claim.sub', '', true);
 
@@ -148,9 +176,12 @@ do $$ begin
   if (select count(*) from public.event_registrations
       where id in ('97000000-0000-4000-8000-000000000022',
                    '97000000-0000-4000-8000-000000000026',
-                   '97000000-0000-4000-8000-000000000027')
-        and status = 'cancelled') <> 3 then
-    raise exception 'Full or failed audit restore changed a registration';
+                   '97000000-0000-4000-8000-000000000027',
+                   '97000000-0000-4000-8000-000000000028',
+                   '97000000-0000-4000-8000-000000000029',
+                   '97000000-0000-4000-8000-000000000030')
+        and status = 'cancelled') <> 6 then
+    raise exception 'Refused or failed audit restore changed a registration';
   end if;
 
   if (with fixture_logs as materialized (
@@ -181,7 +212,10 @@ do $$ begin
   if exists (select 1 from public.audit_logs
       where action_description like '%97000000-0000-4000-8000-000000000022%'
          or action_description like '%97000000-0000-4000-8000-000000000026%'
-         or action_description like '%97000000-0000-4000-8000-000000000027%') then
+         or action_description like '%97000000-0000-4000-8000-000000000027%'
+         or action_description like '%97000000-0000-4000-8000-000000000028%'
+         or action_description like '%97000000-0000-4000-8000-000000000029%'
+         or action_description like '%97000000-0000-4000-8000-000000000030%') then
     raise exception 'Failed restore must not have an audit entry';
   end if;
 end $$;
