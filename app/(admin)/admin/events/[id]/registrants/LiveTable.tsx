@@ -8,6 +8,7 @@ import { Download, ScanLine, Search } from "lucide-react";
 
 import { BackLink } from "@/components/back-link";
 import { timeOf } from "@/lib/event-display";
+import { logRegistrantsCsvExport } from "./actions";
 import { AttendanceToggle } from "./AttendanceToggle";
 
 type LiveRegistrantRow = {
@@ -72,6 +73,8 @@ export function LiveTable({
 }: Props) {
   const [rows, setRows] = useState<LiveRegistrantRow[]>(initialRows);
   const [query, setQuery] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     setRows(initialRows);
@@ -132,56 +135,74 @@ export function LiveTable({
     [rows],
   );
 
-  const handleExportCSV = () => {
-    // 1. Build the Headers
-    const headers = ["Name", "Email"];
-    if (eventType === "industry_visit") {
-      headers.push("NIC Number", "Phone");
+  const handleExportCSV = async () => {
+    if (rows.length === 0 || isExporting) return;
+
+    setIsExporting(true);
+    setExportError(null);
+
+    try {
+      await logRegistrantsCsvExport(eventId, rows.length);
+    } catch (error) {
+      console.error("Failed to audit-log CSV export", error);
+      setExportError("Could not record export in audit log. Please try again.");
+      setIsExporting(false);
+      return;
     }
-    headers.push(
-      "Registered At",
-      "Status",
-      eventType === "industry_visit" ? "Boarded" : "Attended",
-    );
 
-    // 2. Map the data into CSV rows
-    const csvRows = [headers.join(",")];
-
-    rows.forEach((row) => {
-      // We wrap text in quotes so names with commas don't break the spreadsheet
-      const rowData = [`"${row.full_name ?? ""}"`, `"${row.email ?? ""}"`];
-
+    try {
+      // 1. Build the Headers
+      const headers = ["Name", "Email"];
       if (eventType === "industry_visit") {
-        rowData.push(
-          `"${row.nic_number ?? ""}"`,
-          `"${row.phone_number ?? ""}"`,
-        );
+        headers.push("NIC Number", "Phone");
       }
-
-      rowData.push(
-        `"${formatTimestamp(row.created_at)}"`,
-        `"${row.status}"`,
-        `"${row.attended ? "Yes" : "No"}"`,
+      headers.push(
+        "Registered At",
+        "Status",
+        eventType === "industry_visit" ? "Boarded" : "Attended",
       );
 
-      csvRows.push(rowData.join(","));
-    });
+      // 2. Map the data into CSV rows
+      const csvRows = [headers.join(",")];
 
-    // 3. Create the file and trigger the download automatically
-    const csvString = csvRows.join("\n");
-    const blob = new Blob([csvString], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
+      rows.forEach((row) => {
+        // We wrap text in quotes so names with commas don't break the spreadsheet
+        const rowData = [`"${row.full_name ?? ""}"`, `"${row.email ?? ""}"`];
 
-    const a = document.createElement("a");
-    a.setAttribute("href", url);
-    a.setAttribute(
-      "download",
-      `${eventTitle.replace(/[^a-zA-Z0-9]/g, "_")}_Manifest.csv`,
-    );
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+        if (eventType === "industry_visit") {
+          rowData.push(
+            `"${row.nic_number ?? ""}"`,
+            `"${row.phone_number ?? ""}"`,
+          );
+        }
+
+        rowData.push(
+          `"${formatTimestamp(row.created_at)}"`,
+          `"${row.status}"`,
+          `"${row.attended ? "Yes" : "No"}"`,
+        );
+
+        csvRows.push(rowData.join(","));
+      });
+
+      // 3. Create the file and trigger the download automatically
+      const csvString = csvRows.join("\n");
+      const blob = new Blob([csvString], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement("a");
+      a.setAttribute("href", url);
+      a.setAttribute(
+        "download",
+        `${eventTitle.replace(/[^a-zA-Z0-9]/g, "_")}_Manifest.csv`,
+      );
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const isVisit = eventType === "industry_visit";
@@ -209,11 +230,11 @@ export function LiveTable({
             <button
               type="button"
               onClick={handleExportCSV}
-              disabled={rows.length === 0}
+              disabled={rows.length === 0 || isExporting}
               className="btn-line"
             >
               <Download className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-              Export CSV
+              {isExporting ? "Exporting…" : "Export CSV"}
             </button>
             {eventType === "onsite" && (
               <Link href={`/admin/events/${eventId}/scan`} className="btn-fill">
@@ -223,6 +244,11 @@ export function LiveTable({
             )}
           </div>
         </div>
+        {exportError && (
+          <p role="alert" className="mt-3 text-sm text-full">
+            {exportError}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-4">
