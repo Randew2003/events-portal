@@ -96,6 +96,7 @@ type RestoreRegistrationResult =
         | "NOT_AUTHORIZED"
         | "NOT_RESTORABLE"
         | "EVENT_FULL"
+        | "REGISTRATION_CLOSED"
         | "UNKNOWN_ERROR";
     };
 
@@ -137,6 +138,9 @@ export async function restoreRegistrationOnServer(
   if (error) {
     if (error.code === "P0001" && error.message === "EVENT_FULL") {
       return { ok: false, error: "EVENT_FULL" };
+    }
+    if (error.code === "P0001" && error.message === "REGISTRATION_CLOSED") {
+      return { ok: false, error: "REGISTRATION_CLOSED" };
     }
     if (error.code === "42501") {
       return { ok: false, error: "NOT_AUTHORIZED" };

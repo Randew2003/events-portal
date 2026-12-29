@@ -31,6 +31,7 @@ type Props = {
   eventType: string;
   eventTitle: string;
   eventStartAt: string;
+  canRestore: boolean;
   initialRows: LiveRegistrantRow[];
 };
 
@@ -72,6 +73,7 @@ export function LiveTable({
   eventType,
   eventTitle,
   eventStartAt,
+  canRestore,
   initialRows,
 }: Props) {
   const [rows, setRows] = useState<LiveRegistrantRow[]>(initialRows);
@@ -105,6 +107,7 @@ export function LiveTable({
 
       const messages = {
         EVENT_FULL: "This event is full. No seats are available to restore this registration.",
+        REGISTRATION_CLOSED: "This event has ended or isn't published, so registrations can't be restored.",
         NOT_RESTORABLE: "This registration is no longer cancelled or could not be found. Refresh and try again.",
         NOT_AUTHENTICATED: "Please sign in again to restore a registration.",
         NOT_AUTHORIZED: "Only admins can restore registrations.",
@@ -130,6 +133,10 @@ export function LiveTable({
   function renderRegistrationAction(row: LiveRegistrantRow) {
     if (row.status !== "cancelled") {
       return <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />;
+    }
+
+    if (!canRestore) {
+      return null;
     }
 
     const pending = pendingIds.has(row.id);
