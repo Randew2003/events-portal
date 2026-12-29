@@ -189,6 +189,8 @@ as $$
 declare
   actor_id uuid := (select auth.uid());
   target_event_id uuid;
+  target_status public.event_status;
+  closes_at timestamptz;
 begin
   if actor_id is null or not public.is_current_user_admin() then
     raise exception 'NOT_AUTHORIZED' using errcode = '42501';
@@ -203,10 +205,16 @@ begin
     return false;
   end if;
 
-  perform 1
+  select e.status, coalesce(e.end_at, e.start_at)
+  into target_status, closes_at
   from public.events e
   where e.id = target_event_id
   for update;
+
+  -- Same rule as self-registration: only published events that have not ended.
+  if target_status <> 'published' or closes_at <= now() then
+    raise exception 'REGISTRATION_CLOSED' using errcode = 'P0001';
+  end if;
 
   -- The capacity trigger enforces the seat limit atomically and raises EVENT_FULL.
   -- Recheck the cancelled status after locking: a competing restore may have won.
